@@ -25,6 +25,36 @@ const DB_PATH = path.join(DATA_DIR, 'examenes_v2.db');
 });
 
 app.use(cors());
+
+// === PASSWORD DEL PROFESOR (HTTP Basic, variable PROFESOR_PASSWORD) ===
+const crypto = require('crypto');
+function safeEq(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+function requireProfesor(req, res, next) {
+  const pass = process.env.PROFESOR_PASSWORD;
+  if (!pass) return res.status(503).send('PROFESOR_PASSWORD no está configurada');
+  const m = /^Basic (.+)$/.exec(req.headers.authorization || '');
+  if (m) {
+    const decoded = Buffer.from(m[1], 'base64').toString();
+    if (safeEq(decoded.slice(decoded.indexOf(':') + 1), pass)) return next();
+  }
+  res.set('WWW-Authenticate', 'Basic realm="Profesor", charset="UTF-8"');
+  res.status(401).send('Autenticación requerida');
+}
+// Rutas del profesor (el alumno solo usa active-groups, variants, student/*, files/base)
+app.use((req, res, next) => {
+  const p = req.path, m = req.method;
+  const protegido =
+    p === '/profesor' || p === '/profesor.html' ||
+    p.startsWith('/uploads') ||
+    p === '/api/grades' || p.startsWith('/api/report/') ||
+    p.startsWith('/api/files/student/') ||
+    p.startsWith('/api/exams');
+  return protegido ? requireProfesor(req, res, next) : next();
+});
 app.use(express.json({ limit: '100mb' }));
 app.use(express.urlencoded({ extended: true, limit: '100mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
